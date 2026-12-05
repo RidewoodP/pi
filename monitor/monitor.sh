@@ -237,7 +237,27 @@ for server in $DNS_UPSTREAMS; do
   fi
 done
 
+# Puppet log summary for the last 24 hours (sudo needed to read the journal)
+PUPPET_LOG_AVAILABLE=0
+PUPPET_ERROR_COUNT=0
+PUPPET_WARNING_COUNT=0
+PUPPET_RECENT=""
+if command -v journalctl >/dev/null 2>&1; then
+  if PUPPET_LOG=$(sudo -n journalctl -u puppet --since '24 hours ago' -p warning -o short-iso --no-pager -q 2>/dev/null) ||
+     PUPPET_LOG=$(journalctl -u puppet --since '24 hours ago' -p warning -o short-iso --no-pager -q 2>/dev/null); then
+    PUPPET_LOG_AVAILABLE=1
+    PUPPET_ERROR_COUNT=$(printf '%s\n' "$PUPPET_LOG" | grep -ciE '(^|[^a-z])(err(or)?|fail(ed)?)([^a-z]|$)')
+    PUPPET_WARNING_COUNT=$(printf '%s\n' "$PUPPET_LOG" | grep -ciE '(^|[^a-z])warn(ing)?([^a-z]|$)')
+    PUPPET_RECENT=$(printf '%s\n' "$PUPPET_LOG" | awk 'NF' | tail -n 5)
+  fi
+fi
+PUPPET_CLASS="healthy"
+[ "$PUPPET_ERROR_COUNT" -gt 0 ] && PUPPET_CLASS="warning"
+
 ISSUE_COUNT=$((FAILED_COUNT + DNS_FAILURE_COUNT))
+if [ "$PUPPET_ERROR_COUNT" -gt 0 ]; then
+  ISSUE_COUNT=$((ISSUE_COUNT + 1))
+fi
 ISSUE_CLASS="healthy"
 ISSUE_SUMMARY="No active failed issues"
 if [ "$ISSUE_COUNT" -gt 0 ]; then
@@ -252,7 +272,12 @@ while IFS= read -r failed_unit; do
   FAILED_UNIT_ITEMS+="<li>Failed systemd unit: <code>$safe_unit</code></li>"
 done <<< "$FAILED_UNITS"
 
-ISSUE_ITEMS="$FAILED_UNIT_ITEMS$DNS_ISSUE_ITEMS"
+PUPPET_ISSUE_ITEMS=""
+if [ "$PUPPET_ERROR_COUNT" -gt 0 ]; then
+  PUPPET_ISSUE_ITEMS="<li>Puppet logged $PUPPET_ERROR_COUNT error(s) in the last 24 hours</li>"
+fi
+
+ISSUE_ITEMS="$FAILED_UNIT_ITEMS$DNS_ISSUE_ITEMS$PUPPET_ISSUE_ITEMS"
 
 # Start HTML content
 cat > "$OUTPUT_FILE" <<EOF
@@ -427,6 +452,19 @@ fi
 
 if [ "$FAILED_CHECK_AVAILABLE" -eq 0 ]; then
   printf '<p class="empty-state">Failed-service status is unavailable on this host.</p>\n' >> "$OUTPUT_FILE"
+fi
+
+cat >> "$OUTPUT_FILE" <<EOF
+</section>
+<section class="panel puppet-panel"><div class="issue-heading"><h3>Puppet summary</h3><span class="issue-status status $PUPPET_CLASS">$PUPPET_ERROR_COUNT error(s) · $PUPPET_WARNING_COUNT warning(s)</span></div>
+EOF
+
+if [ "$PUPPET_LOG_AVAILABLE" -eq 0 ]; then
+  printf '<p class="empty-state">Puppet journal is unavailable (needs journalctl and passwordless sudo).</p>\n' >> "$OUTPUT_FILE"
+elif [ -n "$PUPPET_RECENT" ]; then
+  printf '<p class="panel-intro">Last 24 hours · most recent warnings and errors</p><pre class="raw-status">%s</pre>\n' "$(html_escape "$PUPPET_RECENT")" >> "$OUTPUT_FILE"
+else
+  printf '<p class="empty-state">No Puppet warnings or errors in the last 24 hours.</p>\n' >> "$OUTPUT_FILE"
 fi
 
 cat >> "$OUTPUT_FILE" <<EOF
