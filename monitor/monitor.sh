@@ -351,7 +351,7 @@ footer { margin-top: 14px; color: var(--muted); font-size: 12px; }
 </header>
 <main>
 <section class="overview" aria-labelledby="host-heading">
-  <div><p class="eyebrow">Live status</p><h2 id="host-heading">$HOSTNAME</h2><p class="uptime">Uptime: $UPTIME</p></div>
+  <div><p class="eyebrow">Live status</p><h2 id="host-heading">Host: $HOSTNAME</h2><p class="uptime">Uptime: $UPTIME</p></div>
   <div class="health-pill $ISSUE_CLASS">$ISSUE_SUMMARY</div>
 </section>
 <section class="metric-grid" aria-label="System metrics">
